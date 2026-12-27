@@ -1,0 +1,8 @@
+# Captures radio brutes (plusieurs centaines de Mo)
+*.cs8
+*.cu8
+# Outils RTL-SDR telecharges (voir captures/README.md)
+tools/
+__pycache__/
+*.pyc
+*.stop

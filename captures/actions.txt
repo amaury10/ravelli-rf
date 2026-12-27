@@ -1,0 +1,13 @@
+alume le palmaire
+consigne à 24
+puissance à 3
+consigne à 22
+puissance à 5
+menu
+utilisateur
+ventilation
+niveau 3
+niveau auto
+état poele
+on
+off
