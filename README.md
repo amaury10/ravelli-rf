@@ -9,6 +9,9 @@ ouvrir le poêle et sans débrancher la télécommande d'origine.
 > par Ravelli. Un poêle à granulés est un appareil de chauffage à combustion :
 > à utiliser à vos risques, voir [Sécurité](#sécurité).
 
+L'histoire complète du décodage est racontée dans l'article
+[Poêle Ravelli : protocole radio et Flipper Zero](https://amaury-laurent.fr/poele-ravelli-protocole-radio-flipper-zero/).
+
 ## État du projet
 
 | Élément | État |
