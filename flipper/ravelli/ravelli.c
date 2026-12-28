@@ -7,8 +7,9 @@
  *
  * Seules les commandes utilisateur sont emises (consigne, puissance, marche/arret).
  * Marche/arret est une BASCULE cote poele : apres confirmation a l'ecran elle part
- * quel que soit l'etat du poele (choix du proprietaire), une seule fois, jamais
- * reemise. Elle sert aussi a acquitter une alarme.
+ * quel que soit l'etat du poele (choix du proprietaire). Sans accuse de reception
+ * elle n'est reemise que si le statut relu prouve qu'elle n'a pas ete recue.
+ * Elle sert aussi a acquitter une alarme.
  */
 #include <furi.h>
 #include <furi_hal.h>
@@ -381,14 +382,6 @@ static bool write_reg(App* app, uint8_t reg, uint8_t val) {
     return query(app, req, 4, r, sizeof(r), 3) == 4 && memcmp(req, r, 4) == 0;
 }
 
-static bool read_statut(App* app, uint8_t* s) {
-    static const uint8_t req[3] = {0x10, 0x07, 0x01};
-    uint8_t r[16];
-    if(query(app, req, 3, r, sizeof(r), 3) != 4) return false;
-    *s = r[3];
-    return true;
-}
-
 /* Releve de diagnostic : memoire 00..DUMP_END par blocs de 16, sans affichage
  * (a decoder a la cle SDR). Lecture seule. */
 #ifdef DUMP_END
@@ -460,40 +453,60 @@ static void do_write(App* app, uint8_t reg, uint8_t val, const char* okmsg) {
     furi_message_queue_reset(app->queue);
 }
 
-/* Ouvre l'ecran de confirmation. Le statut n'est lu que pour choisir le libelle :
- * a la demande du proprietaire, la commande part quel que soit l'etat du poele,
- * meme s'il est illisible. */
+/* Ouvre l'ecran de confirmation, sans echange radio : le libelle vient du dernier
+ * releve automatique. A la demande du proprietaire, la commande part quel que
+ * soit l'etat du poele. */
 static void do_ask_onoff(App* app) {
-    uint8_t s;
-    app->screen = ScreenMain;
-    set_busy(app, true);
-    radio_begin();
-    bool ok = read_statut(app, &s);
-    radio_end();
-    set_busy(app, false);
-    furi_message_queue_reset(app->queue);
     furi_mutex_acquire(app->mutex, FuriWaitForever);
-    if(ok) app->st.statut = s;
-    app->confirm = !ok ? ConfirmAny : s == 0x00 ? ConfirmOn : statut_alarme(s) ? ConfirmAck :
+    uint8_t s = app->st.statut;
+    bool known = app->st.valid && furi_get_tick() - app->last_ok < 3 * POLL_MS;
+    app->confirm = !known ? ConfirmAny : s == 0x00 ? ConfirmOn : statut_alarme(s) ? ConfirmAck :
                    statut_en_marche(s) ? ConfirmOff : ConfirmAny;
-    app->confirm_read = ok;
+    app->confirm_read = known;
+    app->pend_consigne = -1;
     app->screen = ScreenConfirm;
     furi_mutex_release(app->mutex);
     view_port_update(app->vp);
 }
 
-/* Emet la bascule 07 01 une seule fois (jamais reemise : c'est une bascule). */
+/* Emet la bascule 07 01 tout de suite. Sans accuse de reception, elle n'est
+ * reemise que si une relecture du statut prouve qu'elle n'a pas ete recue
+ * (statut inchange) : reemettre a l'aveugle annulerait une bascule reussie.
+ * Le releve de controle est programme 2 s plus tard. */
 static void do_onoff(App* app) {
-    static const uint8_t toggle[2] = {0x07, 0x01};
+    static const uint8_t toggle[2] = {0x07, 0x01}, rd[3] = {0x10, 0x07, 0x01};
     uint8_t r[16];
+    uint8_t before = app->st.statut;
+    bool known = app->confirm_read;
+    bool ack = false, taken = false;
+    int sent = 0;
     app->screen = ScreenMain;
     set_busy(app, true);
     radio_begin();
-    bool ack = query(app, toggle, 2, r, sizeof(r), 1) >= 2;
+    while(sent < 3) {
+        sent++;
+        ack = query(app, toggle, 2, r, sizeof(r), 1) >= 2;
+        if(ack || !known) break;
+        furi_delay_ms(150);
+        if(query(app, rd, 3, r, sizeof(r), 3) != 4) break; /* statut illisible : on n'insiste pas */
+        if(r[3] != before) {
+            taken = true; /* recue, c'est l'accuse qui s'est perdu */
+            break;
+        }
+    }
     radio_end();
-    set_busy(app, false);
-    furi_delay_ms(2000);
-    do_poll(app, false, ack ? "Commande acquittee" : "Envoye sans acquittement");
+    furi_mutex_acquire(app->mutex, FuriWaitForever);
+    app->busy = false;
+    app->last_poll = furi_get_tick() - POLL_MS + 2000;
+    furi_mutex_release(app->mutex);
+    char m[32];
+    if(ack)
+        snprintf(m, sizeof(m), sent > 1 ? "Acquittee (%d envois)" : "Commande acquittee", sent);
+    else if(taken)
+        strlcpy(m, "Commande prise en compte", sizeof(m));
+    else
+        snprintf(m, sizeof(m), "Sans reponse (%d envoi%s)", sent, sent > 1 ? "s" : "");
+    set_msg(app, m);
     furi_message_queue_reset(app->queue);
 }
 
