@@ -55,6 +55,8 @@ sa propre liaison domestique pour l'automatiser.
   Raspberry Pi Pico (ou équivalent) + CC1101, plutôt qu'un ESP32 Wi-Fi. Il a 3
   modules CC1101 version 433 MHz (commandés par erreur) : utilisables pour
   prototyper à courte portée, antenne à remplacer par un brin de 8,2 cm.
+- **Exigence (2026-12-27)** : la passerelle Pico doit être compatible Home
+  Assistant (mode d'intégration à choisir selon son installation HA).
 - Carte mémoire du poêle (RPM, T, statut, ventilation et puissance appliquées) :
   voir findings/frame_format.md §7. Arrêter `log_mem.py` par son fichier `.stop`,
   jamais en tuant le processus (sinon `hackrf_transfer` verrouille le HackRF).

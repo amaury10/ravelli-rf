@@ -1,0 +1,12 @@
+App(
+    appid="ravelli",
+    name="Ravelli",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="ravelli_app",
+    requires=["gui"],
+    stack_size=4 * 1024,
+    fap_category="Sub-GHz",
+    fap_version="0.1",
+    fap_author="ala",
+    fap_description="Telecommande radio 868 MHz pour poele Ravelli R-Evolution 9",
+)

@@ -124,3 +124,34 @@ Fin de séance (23:27) : consigne 26 → 22 poêle en travail → statut `11` (1
 RPM 2420 pendant le nettoyage final.
 Statuts vus ce soir : `00` arrêt, `01` attente démarrage, `03` allumage, `05` flamme
 présente, `06` travail, `08` extinction, `09` éco, `11` entrée en éco.
+
+## 8. Codes de statut et d'alarme (source : DuchkPy/MQTT2Ravelli, non vérifié sur ce poêle sauf mention)
+
+Statut (adresse `07`, valeurs décimales) : 0 arrêt · 1 nettoyage brasier · 2 attente
+granulés · 3 allumage · 5 flamme présente · 6 travail · 7 nettoyage brasier (sablier) ·
+8 extinction / nettoyage final · 9 éco · 10 alarme · 11 modulation · 17 entrée en éco ·
+18 pré-entrée en éco · 19 modulation H2O · 26 arrêté sur erreur (vu après AL-06).
+Vus sur ce poêle : 0, 1, 3, 5, 6, 8, 9, 17.
+
+Second code (adresse `0A`) : 0 stop · 1 pause · 2 en fonctionnement · 3 défaut ·
+4 distant · 6 entrée en éco · 7 nettoyage · 8 trappe granulés ouverte · 9 attente ·
+10 vérification erreur · 12 AL-06 · 14 nettoyage · 16 en fonctionnement · 17 pré-éco.
+
+Aucune table numéro d'alarme → libellé dans ces projets (« alarm list : not yet
+implemented »). Le numéro de l'alarme en cours n'est pas localisé en mémoire.
+
+### Alarme AL 07 relevée le 2026-12-28 (22:05, provoquée par le propriétaire)
+
+Mémoire 00..1F pendant l'alarme affichée (lecture `10 00 10` et `10 10 10`, le poêle
+accepte donc des lectures de 16 octets ; rien ne répond à partir de l'adresse `20`) :
+
+    00: 12 00 00 60 09 4C 00 19 | 00 00 03 00 02 00 00 00
+    10: 00 00 2E 00 00 00 05 00 | 00 00 00 00 00 00 32 00
+
+- `07` = `19` (25) : statut inédit, absent de la table DuchkPy ; extracteur à 2400 tr/min.
+- `0A` = `03` (« défaut » chez DuchkPy).
+- `0C` = `02` : toujours `00` sur les 210 relevés du 27/12 → octet lié à l'alarme.
+- Le chiffre 7 n'apparaît nulle part : le lien numéro d'alarme ↔ (`07`, `0C`) reste à
+  établir avec une autre alarme.
+- Acquittement (indiqué par le propriétaire le 2026-12-28) : envoyer la bascule `07 01`
+  (« off ») pendant l'alarme ; le poêle passe alors en extinction (statut 8).

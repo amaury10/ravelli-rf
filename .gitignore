@@ -6,3 +6,6 @@ tools/
 __pycache__/
 *.pyc
 *.stop
+# Sorties de compilation Flipper (ufbt)
+flipper/*/dist/
+flipper/*/.vscode/
