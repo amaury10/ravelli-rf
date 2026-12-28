@@ -33,7 +33,8 @@
 #define PEND_MS      900 /* pause avant l'envoi d'une consigne modifiee */
 #define CONSIGNE_MIN 7
 #define CONSIGNE_MAX 41
-#define MENU_ITEMS   4
+#define MENU_ITEMS   6
+#define MENU_ROWS    4 /* lignes visibles */
 /* #define DUMP_END 0x20 */ /* diagnostic : releve 00..1F au demarrage (rien ne repond au-dela) */
 
 /* CC1101 : 2-FSK, 4800 bauds, deviation 22,2 kHz, filtre 102 kHz, serie asynchrone.
@@ -71,8 +72,9 @@ typedef struct {
     uint8_t ambiante, statut, code2, ventil_appl, puiss_appl; /* code2 : adresse 0A */
     uint16_t rpm, fumees;
     uint8_t t_sk2; /* demi-degres */
-    bool has_consigne, has_puissance, has_ventil;
+    bool has_consigne, has_puissance, has_ventil, has_pellets, has_air;
     uint8_t consigne, puissance, ventil; /* ventil : 0..5, 6 = auto */
+    uint8_t pellets, air; /* corrections du menu utilisateur : 0..10 pour -5..+5 */
 } StoveState;
 
 typedef enum {
@@ -108,7 +110,7 @@ typedef struct {
     uint32_t last_ok, last_poll, last_settings; /* ticks (ms) */
     int pend_consigne; /* consigne en cours de saisie, -1 = aucune */
     uint32_t pend_tick;
-    int menu_sel, menu_puiss, menu_vent;
+    int menu_sel, menu_puiss, menu_vent, menu_pel, menu_air;
 } App;
 
 /* ------------------------------------------------------------------ protocole */
@@ -375,6 +377,8 @@ static void read_settings(App* app, StoveState* st) {
     if(read_reg(app, 0x53, &v)) st->consigne = v, st->has_consigne = true;
     if(read_reg(app, 0x52, &v)) st->puissance = v, st->has_puissance = true;
     if(read_reg(app, 0x58, &v)) st->ventil = v, st->has_ventil = true;
+    if(read_reg(app, 0x5C, &v)) st->pellets = v, st->has_pellets = true;
+    if(read_reg(app, 0x5D, &v)) st->air = v, st->has_air = true;
 }
 
 static bool write_reg(App* app, uint8_t reg, uint8_t val) {
@@ -446,6 +450,8 @@ static void do_write(App* app, uint8_t reg, uint8_t val, const char* okmsg) {
         if(reg == 0x53) app->st.consigne = val, app->st.has_consigne = true;
         if(reg == 0x52) app->st.puissance = val, app->st.has_puissance = true;
         if(reg == 0x58) app->st.ventil = val, app->st.has_ventil = true;
+        if(reg == 0x5C) app->st.pellets = val, app->st.has_pellets = true;
+        if(reg == 0x5D) app->st.air = val, app->st.has_air = true;
     }
     app->busy = false;
     furi_mutex_release(app->mutex);
@@ -576,19 +582,28 @@ static void draw_details(Canvas* canvas, const StoveState* s) {
     canvas_draw_str(canvas, 0, 22, buf);
     snprintf(buf, sizeof(buf), "Extracteur : %u tr/min", s->rpm);
     canvas_draw_str(canvas, 0, 31, buf);
-    snprintf(buf, sizeof(buf), "T SK : %u.%u C   Amb. : %u C", s->t_sk2 / 2, (s->t_sk2 & 1) * 5, s->ambiante);
+    if(s->has_pellets && s->has_air)
+        snprintf(
+            buf, sizeof(buf), "T SK %u.%u C  Pel. %+d  Air %+d", s->t_sk2 / 2, (s->t_sk2 & 1) * 5,
+            s->pellets - 5, s->air - 5);
+    else
+        snprintf(buf, sizeof(buf), "T SK : %u.%u C   Amb. : %u C", s->t_sk2 / 2, (s->t_sk2 & 1) * 5, s->ambiante);
     canvas_draw_str(canvas, 0, 40, buf);
     snprintf(buf, sizeof(buf), "P appl. %u  V appl. %u  Code %u/%u", s->puiss_appl, s->ventil_appl, s->statut, s->code2);
     canvas_draw_str(canvas, 0, 49, buf);
 }
 
 static void draw_menu(Canvas* canvas, const App* app, const StoveState* s) {
-    char buf[32], v[8];
+    char buf[40], v[8];
     canvas_set_font(canvas, FontPrimary);
     canvas_draw_str(canvas, 0, 10, "Reglages");
     canvas_set_font(canvas, FontSecondary);
-    for(int i = 0; i < MENU_ITEMS; i++) {
-        int y = 22 + i * 10;
+    int top = app->menu_sel < MENU_ROWS ? 0 : app->menu_sel - MENU_ROWS + 1;
+    if(top > 0) canvas_draw_str(canvas, 120, 10, "^");
+    if(top + MENU_ROWS < MENU_ITEMS) canvas_draw_str(canvas, 120, 63, "v");
+    for(int row = 0; row < MENU_ROWS; row++) {
+        int i = top + row;
+        int y = 22 + row * 10;
         switch(i) {
         case 0:
             snprintf(buf, sizeof(buf), "Puissance        < %u >", app->menu_puiss);
@@ -604,12 +619,18 @@ static void draw_menu(Canvas* canvas, const App* app, const StoveState* s) {
                 statut_en_marche(s->statut) ? "Eteindre le poele" : "Allumer le poele",
                 sizeof(buf));
             break;
-        default:
+        case 3:
             strlcpy(buf, "Relire maintenant", sizeof(buf));
+            break;
+        case 4:
+            snprintf(buf, sizeof(buf), "Corr. pellets    < %+d >", app->menu_pel - 5);
+            break;
+        default:
+            snprintf(buf, sizeof(buf), "Corr. air        < %+d >", app->menu_air - 5);
             break;
         }
         if(i == app->menu_sel) {
-            canvas_draw_box(canvas, 0, y - 8, 128, 10);
+            canvas_draw_box(canvas, 0, y - 8, 118, 10);
             canvas_set_color(canvas, ColorWhite);
         }
         canvas_draw_str(canvas, 3, y, buf);
@@ -686,6 +707,8 @@ static void open_menu(App* app) {
     app->menu_sel = 0;
     app->menu_puiss = app->st.has_puissance ? app->st.puissance : 3;
     app->menu_vent = app->st.has_ventil ? app->st.ventil : 6;
+    app->menu_pel = app->st.has_pellets ? app->st.pellets : 5;
+    app->menu_air = app->st.has_air ? app->st.air : 5;
     app->pend_consigne = -1;
     app->msg[0] = 0;
     app->screen = ScreenMenu;
@@ -722,6 +745,8 @@ static bool handle_input(App* app, const InputEvent* ev) {
             int d = ev->key == InputKeyRight ? 1 : -1;
             if(app->menu_sel == 0 && app->menu_puiss + d >= 1 && app->menu_puiss + d <= 5) app->menu_puiss += d;
             if(app->menu_sel == 1 && app->menu_vent + d >= 0 && app->menu_vent + d <= 6) app->menu_vent += d;
+            if(app->menu_sel == 4 && app->menu_pel + d >= 0 && app->menu_pel + d <= 10) app->menu_pel += d;
+            if(app->menu_sel == 5 && app->menu_air + d >= 0 && app->menu_air + d <= 10) app->menu_air += d;
         } else if(ev->key == InputKeyOk && is_short) {
             action = app->menu_sel;
         }
@@ -735,6 +760,12 @@ static bool handle_input(App* app, const InputEvent* ev) {
             do_write(app, 0x58, (uint8_t)app->menu_vent, "Ventilation modifiee");
         else if(action == 2)
             do_ask_onoff(app);
+        else if(action == 4 && app->st.has_pellets)
+            do_write(app, 0x5C, (uint8_t)app->menu_pel, "Correction pellets modifiee");
+        else if(action == 5 && app->st.has_air)
+            do_write(app, 0x5D, (uint8_t)app->menu_air, "Correction air modifiee");
+        else if(action == 4 || action == 5)
+            set_msg(app, "Reglage pas encore lu");
         else
             do_poll(app, true, "A jour");
         return true;

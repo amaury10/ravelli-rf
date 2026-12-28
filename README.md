@@ -20,7 +20,7 @@ ouvrir le poêle et sans débrancher la télécommande d'origine.
 | Application Flipper Zero (`flipper/ravelli`) | fonctionne, fiabilité radio en cours de mise au point |
 | Pont MQTT avec découverte Home Assistant (`gateway/bridge.py`) | lecture vérifiée sur le poêle, partie MQTT pas encore essayée |
 | Passerelle USB Raspberry Pi Pico + CC1101 (`gateway/firmware`) | prototype écrit, jamais essayé sur matériel |
-| Corrections air / pellets (menu utilisateur) | commandes relevées, pas encore dans les outils |
+| Corrections air / pellets (menu utilisateur) | décodées ; ajoutées au Flipper et au pont, écriture pas encore essayée depuis ces outils |
 | Numéro de l'alarme en cours (AL xx) | non localisé |
 
 ## Le protocole en bref
@@ -59,7 +59,8 @@ documentée par [DuchkPy/MQTT2Ravelli](https://github.com/DuchkPy/MQTT2Ravelli) 
 | `02 00 53 TT` | écho | écrire la consigne (7 à 41 °C) |
 | `02 00 52 PP` | écho | écrire la puissance (1 à 5) |
 | `02 00 58 FF` | écho | écrire la ventilation (0 à 5, 6 = auto) |
-| `02 00 5C VV` / `02 00 5D VV` | écho | corrections air et pellets du menu utilisateur : 0 à 10 pour −5 à +5 (lequel est lequel reste à confirmer) |
+| `02 00 5C VV` | écho | écrire la correction pellets du menu utilisateur (0 à 10 pour −5 à +5) |
+| `02 00 5D VV` | écho | écrire la correction air du menu utilisateur (0 à 10 pour −5 à +5) |
 | `07 01` | `07 01 00` | **bascule** marche/arrêt ; acquitte aussi une alarme |
 | `01 00 RR` | `01 00 RR <?> <min> <max> <valeur>` | lire un réglage (`53`, `52`, `58`, `5C`, `5D`) |
 | `10 AA NN` | écho + NN octets | lire la mémoire (adresses `00` à `1F`) |
@@ -101,8 +102,8 @@ Le Flipper contient un CC1101, suffisant pour parler au poêle.
   puissance, ventilation, âge du dernier relevé.
 - Relevé automatique toutes les 30 secondes.
 - Haut / bas : consigne. Gauche / droite : écran d'état (fumées, extracteur,
-  T SK, puissance et ventilation appliquées). OK : menu puissance, ventilation,
-  marche-arrêt. OK long : marche-arrêt, avec écran de confirmation.
+  T SK, puissance et ventilation appliquées, corrections). OK : menu puissance,
+  ventilation, marche-arrêt, corrections pellets et air. OK long : marche-arrêt, avec écran de confirmation.
 
 Compilation avec [ufbt](https://github.com/flipperdevices/flipperzero-ufbt),
 Flipper branché en USB :
@@ -125,8 +126,8 @@ Le Flipper doit être dans une région qui autorise l'émission à 868,3 MHz.
 
 `gateway/bridge.py` relève le poêle toutes les 30 secondes et publie sur MQTT,
 avec découverte automatique : un thermostat (consigne, marche-arrêt), la
-puissance, la ventilation, le statut, la température des fumées, la vitesse de
-l'extracteur.
+puissance, la ventilation, les corrections pellets et air, le statut, un
+indicateur d'alarme, la température des fumées, la vitesse de l'extracteur.
 
 ```bash
 pip install -r requirements.txt

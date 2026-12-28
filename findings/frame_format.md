@@ -163,16 +163,15 @@ Le propriétaire a balayé toute la plage des deux réglages au palmaire ; écou
 
 | Requête | Réponse | Sens |
 |---|---|---|
-| `01 00 5C` | `01 00 5C 0E 00 0A 03` | lire le réglage `5C` : min 0, max 10, valeur 3 |
-| `01 00 5D` | `01 00 5D 0E 00 0A 07` | lire le réglage `5D` : min 0, max 10, valeur 7 |
+| `01 00 5C` | `01 00 5C 0E 00 0A 03` | lire la correction **pellets** : min 0, max 10, valeur 3 |
+| `01 00 5D` | `01 00 5D 0E 00 0A 07` | lire la correction **air** : min 0, max 10, valeur 7 |
 | `02 00 5C VV` | écho | écrire `5C` (une trame par cran, comme la ventilation) |
 | `02 00 5D VV` | écho | écrire `5D` |
 
 - Échelle : 0 à 10 côté radio pour −5 à +5 à l'écran (valeur affichée = octet − 5).
   Valeurs au départ et à la fin : `5C` = 3 (−2), `5D` = 7 (+2).
-- **Attribution à confirmer** : le propriétaire annonce pellets = −2 et air = +2, ce qui
-  donne `5C` = pellets et `5D` = air ; mais il annonce aussi avoir modifié l'air en
-  premier, or c'est `5C` qui a été balayé en premier. Un des deux points est à lever.
+- **`5C` = correction pellets, `5D` = correction air** : confirmé par le propriétaire
+  (pellets à −2, air à +2 sur le palmaire).
 - Séquence relevée : `5C` 3 → 0 → 10 → 3, puis `5D` 7 → 10 → 0 → 7.
 - Avant d'ouvrir ces réglages le palmaire lit `01 00 43`, `01 00 21`, `01 00 17`
   (entrée du menu utilisateur, sens inconnu).

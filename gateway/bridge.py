@@ -29,7 +29,7 @@ sys.path.insert(0, HERE)
 
 STATUTS = {0x00: "Arrêt", 0x01: "Attente démarrage", 0x03: "Allumage",
            0x05: "Flamme présente", 0x06: "Travail", 0x08: "Extinction",
-           0x09: "Éco", 0x11: "Entrée en éco"}
+           0x09: "Éco", 0x11: "Entrée en éco", 0x19: "Alarme"}
 ACTIONS = {0x00: "off", 0x01: "preheating", 0x03: "preheating", 0x05: "preheating",
            0x06: "heating", 0x08: "idle", 0x09: "idle", 0x11: "idle"}
 EN_MARCHE = (0x01, 0x03, 0x05, 0x06, 0x09, 0x11)   # statuts ou « arreter » a un sens
@@ -40,6 +40,8 @@ P_MEM1 = bytes([0x10, 0x10, 0x08])
 P_CONS = bytes([0x01, 0x00, 0x53])
 P_PUIS = bytes([0x01, 0x00, 0x52])
 P_VENT = bytes([0x01, 0x00, 0x58])
+P_PEL = bytes([0x01, 0x00, 0x5C])    # correction pellets : 0..10 pour -5..+5
+P_AIR = bytes([0x01, 0x00, 0x5D])    # correction air : 0..10 pour -5..+5
 P_ONOFF = bytes([0x07, 0x01])
 P_STATUS = bytes([0x10, 0x07, 0x01])
 
@@ -69,7 +71,8 @@ class Stove:
 
     def read_state(self):
         """Etat complet, ou None si une des lectures memoire manque."""
-        m0, m1, cons, puis, vent = self.radio.ask([P_MEM0, P_MEM1, P_CONS, P_PUIS, P_VENT])
+        m0, m1, cons, puis, vent, pel, air = self.radio.ask(
+            [P_MEM0, P_MEM1, P_CONS, P_PUIS, P_VENT, P_PEL, P_AIR])
         if m0 is None or m1 is None or len(m0) != 11 or len(m1) != 11:
             return None
         a, b = m0[3:], m1[3:]
@@ -86,6 +89,11 @@ class Stove:
             st["puissance"] = puis[6]
         if vent is not None and len(vent) == 7 and vent[6] < len(VENTIL):
             st["ventilation"] = VENTIL[vent[6]]
+        if pel is not None and len(pel) == 7 and pel[6] <= 10:
+            st["correction_pellets"] = pel[6] - 5
+        if air is not None and len(air) == 7 and air[6] <= 10:
+            st["correction_air"] = air[6] - 5
+        st["alarme"] = "ON" if a[7] in (0x0A, 0x19, 0x1A) else "OFF"
         return st
 
     def write(self, reg, val):
@@ -170,6 +178,22 @@ def discovery(base):
             "options": VENTIL, "icon": "mdi:fan",
             "state_topic": st, "value_template": "{{ value_json.ventilation }}",
             "command_topic": f"{base}/set/ventilation"}),
+        ("number", "correction_pellets", {
+            "name": "Correction pellets", "unique_id": "ravelli_correction_pellets", **common,
+            "min": -5, "max": 5, "step": 1, "mode": "box", "icon": "mdi:grain",
+            "entity_category": "config",
+            "state_topic": st, "value_template": "{{ value_json.correction_pellets }}",
+            "command_topic": f"{base}/set/correction_pellets"}),
+        ("number", "correction_air", {
+            "name": "Correction air", "unique_id": "ravelli_correction_air", **common,
+            "min": -5, "max": 5, "step": 1, "mode": "box", "icon": "mdi:weather-windy",
+            "entity_category": "config",
+            "state_topic": st, "value_template": "{{ value_json.correction_air }}",
+            "command_topic": f"{base}/set/correction_air"}),
+        ("binary_sensor", "alarme", {
+            "name": "Alarme", "unique_id": "ravelli_alarme", **common,
+            "device_class": "problem",
+            "state_topic": st, "value_template": "{{ value_json.alarme }}"}),
         sensor("statut", "Statut", icon="mdi:information-outline"),
         sensor("fumees", "Température fumées", "°C", "temperature"),
         sensor("rpm", "Ventilateur fumées", "rpm", icon="mdi:fan"),
@@ -213,6 +237,9 @@ def run(a, stove):
                 ok = 1 <= v <= 5 and stove.write(0x52, v)
             elif name == "ventilation":
                 ok = val in VENTIL and stove.write(0x58, VENTIL.index(val))
+            elif name in ("correction_pellets", "correction_air"):
+                v = int(float(val))
+                ok = -5 <= v <= 5 and stove.write(0x5C if name == "correction_pellets" else 0x5D, v + 5)
             elif name == "mode":
                 err = stove.set_mode(val)
                 ok = err is None
