@@ -20,7 +20,8 @@ ouvrir le poêle et sans débrancher la télécommande d'origine.
 | Application Flipper Zero (`flipper/ravelli`) | fonctionne, fiabilité radio en cours de mise au point |
 | Pont MQTT avec découverte Home Assistant (`gateway/bridge.py`) | lecture vérifiée sur le poêle, partie MQTT pas encore essayée |
 | Passerelle USB Raspberry Pi Pico + CC1101 (`gateway/firmware`) | prototype écrit, jamais essayé sur matériel |
-| Corrections air / pellets (menu utilisateur) | décodées ; ajoutées au Flipper et au pont, écriture pas encore essayée depuis ces outils |
+| Corrections air / pellets (menu utilisateur) | fonctionne depuis le Flipper ; dans le pont, pas encore essayé |
+| Envoi de la température ambiante à la place du palmaire | trame décodée, ajoutée aux outils et au pont, jamais encore émise |
 | Numéro de l'alarme en cours (AL xx) | non localisé |
 
 ## Le protocole en bref
@@ -64,7 +65,7 @@ documentée par [DuchkPy/MQTT2Ravelli](https://github.com/DuchkPy/MQTT2Ravelli) 
 | `07 01` | `07 01 00` | **bascule** marche/arrêt ; acquitte aussi une alarme |
 | `01 00 RR` | `01 00 RR <?> <min> <max> <valeur>` | lire un réglage (`53`, `52`, `58`, `5C`, `5D`) |
 | `10 AA NN` | écho + NN octets | lire la mémoire (adresses `00` à `1F`) |
-| `11 00 01 TT` | `11 00 01` | température ambiante mesurée par le palmaire |
+| `11 00 01 TT` | `11 00 01` | température ambiante mesurée par le palmaire (°C entiers), rangée à l'adresse `00` |
 
 **Mémoire du poêle.**
 
@@ -133,6 +134,25 @@ indicateur d'alarme, la température des fumées, la vitesse de l'extracteur.
 pip install -r requirements.txt
 python gateway/bridge.py --once                           # un relevé, sans MQTT
 python gateway/bridge.py --host homeassistant.local --user ravelli
+```
+
+**Thermostat déporté.** L'entité « Température ambiante envoyée » émet la trame
+que le palmaire envoie d'ordinaire : le poêle régule alors sur le capteur de
+votre choix. Le palmaire écrase cette valeur à chaque réveil, il faut donc la
+renvoyer régulièrement, par exemple (identifiants à adapter) :
+
+```yaml
+automation:
+  - alias: "Poêle : température du salon"
+    trigger:
+      - platform: time_pattern
+        minutes: "/5"
+    action:
+      - service: number.set_value
+        target:
+          entity_id: number.ravelli_temperature_ambiante_envoyee
+        data:
+          value: "{{ states('sensor.salon_temperature') | float | round(0) }}"
 ```
 
 Le mot de passe MQTT se donne par la variable `RAVELLI_MQTT_PASSWORD` ou sur la

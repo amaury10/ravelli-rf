@@ -9,6 +9,8 @@ Salve reproduite d'apres captures/ravelli.cs8 :
   python analysis/tx.py consigne 23
   python analysis/tx.py puissance 3
   python analysis/tx.py ventilation 6         # 6 = auto
+  python analysis/tx.py ambiante 21           # temperature ambiante, a la place du palmaire
+  python analysis/tx.py pellets -2            # correction pellets -5..+5 (air : idem)
   python analysis/tx.py onoff                 # BASCULE : lire l'etat avant
   python analysis/tx.py lire 53               # lecture registre 53/52/58
   python analysis/tx.py mem 1E:2              # lecture memoire, 2 octets a 0x1E
@@ -45,10 +47,18 @@ def payload_for(cmd, val):
         return bytes([0x10, addr, n])
     if cmd == "lire":
         reg = int(val, 16)
-        if reg not in (0x53, 0x52, 0x58):
-            raise SystemExit("registre lisible : 53, 52 ou 58")
+        if reg not in (0x53, 0x52, 0x58, 0x5C, 0x5D):
+            raise SystemExit("registre lisible : 53, 52, 58, 5C ou 5D")
         return bytes([0x01, 0x00, reg])
     v = int(val)
+    if cmd == "ambiante":               # temperature ambiante, comme le palmaire
+        if not 0 <= v <= 40:
+            raise SystemExit("ambiante hors plage 0..40")
+        return bytes([0x11, 0x00, 0x01, v])
+    if cmd in ("pellets", "air"):       # corrections du menu utilisateur, -5..+5
+        if not -5 <= v <= 5:
+            raise SystemExit(f"{cmd} hors plage -5..5")
+        return bytes([0x02, 0x00, 0x5C if cmd == "pellets" else 0x5D, v + 5])
     lim = {"consigne": (0x53, 7, 41), "puissance": (0x52, 1, 5),
            "ventilation": (0x58, 0, 6)}[cmd]
     if not lim[1] <= v <= lim[2]:
@@ -110,7 +120,8 @@ def modulate(frames, gap_ms=300.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["status", "onoff", "lire", "mem", "consigne",
-                                    "puissance", "ventilation"])
+                                    "puissance", "ventilation", "ambiante",
+                                    "pellets", "air"])
     ap.add_argument("val", nargs="?")
     ap.add_argument("--out", default="tx.cs8")
     ap.add_argument("--send", action="store_true", help="emettre au HackRF")

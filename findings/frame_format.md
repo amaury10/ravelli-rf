@@ -49,7 +49,7 @@ Payload après `AE`, sans CRC. Chaque ligne est recoupée avec `captures/actions
 | `01 00 52` | `01 00 52 05 01 05 05` | lire puissance → 5 | confirmé |
 | `01 00 58` | `01 00 58 22 00 06 06` | lire ventilation → 6 (auto) | confirmé |
 | `10 07 04` | `10 07 04 SS 00 00 EE` | état poêle : `00…00` arrêté ; `01…07` juste après ON ; `08…02` juste après OFF | confirmé |
-| `11 00 01 TT` | `11 00 01` | envoi T° ambiante du palmaire (`16` = 22 °C) | confirmé |
+| `11 00 01 TT` | `11 00 01` | envoi T° ambiante du palmaire (`16` = 22 °C, `12` = 18 °C), degrés entiers ; rangée à l'adresse mémoire `00`. Émise au réveil, après chaque action, puis toutes les ~10 s tant que le palmaire est éveillé. Trame complète : `BC 08 21 AE 11 00 01 16 B9 B1` → `CB 07 11 AE 11 00 01 82 55` | confirmé en écoute ; jamais encore émise par nos outils |
 | `10 13 01` | `10 13 01 00` | lu à l'entrée de l'écran ventilation | sens inconnu |
 | `10 01 07` | `10 01 07 00 00 00 00 66 00 00` | écran « état poêle » | champs inconnus |
 | `01 00 43` / `21` / `17` | `20 00 03 03` / `00 00 01 01` / `00 00 01 00` | lus à l'entrée du menu utilisateur | sens inconnu |

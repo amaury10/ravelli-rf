@@ -13,7 +13,10 @@ Mot de passe MQTT : variable d'environnement RAVELLI_MQTT_PASSWORD, sinon premie
 ligne du fichier ~/.ravelli_mqtt (hors depot).
 
 Le pont n'emet que des commandes utilisateur (consigne, puissance, ventilation,
-marche/arret). Marche/arret est une bascule cote poele : le statut est toujours
+corrections pellets/air, marche/arret) et la temperature ambiante que le palmaire
+envoie d'ordinaire (11 00 01 TT, degres entiers) : Home Assistant peut ainsi
+fournir au poele la mesure d'un autre capteur. Le palmaire ecrase cette valeur a
+chaque reveil ; a Home Assistant de la renvoyer periodiquement. Marche/arret est une bascule cote poele : le statut est toujours
 lu avant, la bascule n'est jamais reemise, et le resultat est relu apres.
 """
 import argparse
@@ -100,6 +103,11 @@ class Stove:
         """Ecrit un reglage ; vrai si le poele a acquitte (echo de la requete)."""
         req = bytes([0x02, 0x00, reg, val])
         return self.radio.ask([req])[0] == req
+
+    def send_ambiante(self, temp):
+        """Envoie la temperature ambiante (degres entiers) ; vrai si acquittee."""
+        req = bytes([0x11, 0x00, 0x01, temp])
+        return self.radio.ask([req])[0] == req[:3]
 
     def status(self):
         r = self.radio.ask([P_STATUS])[0]
@@ -190,6 +198,12 @@ def discovery(base):
             "entity_category": "config",
             "state_topic": st, "value_template": "{{ value_json.correction_air }}",
             "command_topic": f"{base}/set/correction_air"}),
+        ("number", "ambiante", {
+            "name": "Température ambiante envoyée", "unique_id": "ravelli_ambiante", **common,
+            "min": 0, "max": 40, "step": 1, "mode": "box", "icon": "mdi:home-thermometer",
+            "unit_of_measurement": "°C", "device_class": "temperature",
+            "state_topic": st, "value_template": "{{ value_json.ambiante }}",
+            "command_topic": f"{base}/set/ambiante"}),
         ("binary_sensor", "alarme", {
             "name": "Alarme", "unique_id": "ravelli_alarme", **common,
             "device_class": "problem",
@@ -237,6 +251,9 @@ def run(a, stove):
                 ok = 1 <= v <= 5 and stove.write(0x52, v)
             elif name == "ventilation":
                 ok = val in VENTIL and stove.write(0x58, VENTIL.index(val))
+            elif name == "ambiante":
+                v = int(round(float(val)))
+                ok = 0 <= v <= 40 and stove.send_ambiante(v)
             elif name in ("correction_pellets", "correction_air"):
                 v = int(float(val))
                 ok = -5 <= v <= 5 and stove.write(0x5C if name == "correction_pellets" else 0x5D, v + 5)
