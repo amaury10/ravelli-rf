@@ -2,7 +2,7 @@
 # Le dossier gateway/ est le module ; le depot s'ajoute dans Home Assistant comme depot
 # de modules complementaires (Parametres > Modules complementaires > Boutique > Depots).
 name: Ravelli (passerelle Pico)
-version: "0.1.0"
+version: "0.1.1"
 slug: ravelli_bridge
 description: Pilote un poele a granules Ravelli par radio 868 MHz via une passerelle USB Pico + CC1101, avec decouverte MQTT
 url: https://github.com/amaury10/ravelli-rf

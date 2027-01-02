@@ -152,7 +152,9 @@ class Stove:
         if mode == "heat":
             if s in EN_MARCHE:
                 return None
-            if s != 0x00:
+            # Rallumer pendant l'extinction est une fonction du poele (indique par le
+            # proprietaire le 2027-01-02). Dans tout autre etat (alarme...), on refuse.
+            if s not in (0x00, 0x08):
                 return f"poele en « {nom_statut(s)} », allumage refuse"
         elif mode == "off":
             if s not in EN_MARCHE:
