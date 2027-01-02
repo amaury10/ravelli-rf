@@ -27,12 +27,28 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "analysis"))
 sys.path.insert(0, HERE)
 
 STATUTS = {0x00: "Arrêt", 0x01: "Attente démarrage", 0x03: "Allumage",
            0x05: "Flamme présente", 0x06: "Travail", 0x08: "Extinction",
-           0x09: "Éco", 0x11: "Entrée en éco", 0x19: "Alarme"}
+           0x09: "Éco", 0x11: "Entrée en éco"}
+
+
+def num_alarme(s):
+    """Statut = 18 + numero d'alarme (releve : AL 05 -> 23, AL 07 -> 25). 0 hors alarme."""
+    return s - 0x12 if 0x13 <= s <= 0x24 else 0
+
+
+# Titres du manuel R-Evolution 7-9 (rev. 1, 26/03/2018)
+ALARMES = {1: "Black-out", 2: "Sonde fumée", 3: "Surchauffe fumées", 4: "Extracteur en panne",
+           5: "Échec allumage", 6: "Pellet terminé", 7: "Thermique à réarmement",
+           8: "Dépression", 12: "Anomalie tours extracteur", 14: "Phase tarière",
+           15: "Triac tarière", 17: "No flux", 19: "Nettoyeur défectueux"}
+
+
+def nom_statut(s):
+    n = num_alarme(s)
+    return f"AL {n:02d} {ALARMES.get(n, '')}".strip() if n else STATUTS.get(s, f"Inconnu ({s:02X})")
 ACTIONS = {0x00: "off", 0x01: "preheating", 0x03: "preheating", 0x05: "preheating",
            0x06: "heating", 0x08: "idle", 0x09: "idle", 0x11: "idle"}
 EN_MARCHE = (0x01, 0x03, 0x05, 0x06, 0x09, 0x11)   # statuts ou « arreter » a un sens
@@ -54,17 +70,31 @@ class SdrBackend:
     """HackRF + RTL-SDR : plusieurs requetes par transaction (~1 s + 0,35 s/requete)."""
 
     def ask(self, payloads):
+        sys.path.insert(0, os.path.join(HERE, "..", "analysis"))
         import query
         return [resp for _, resp in query.query_payloads(payloads)]
 
 
 class UsbBackend:
+    """Passerelle Pico. Le port est rouvert apres une erreur (Pico debranche, redemarre)."""
+
     def __init__(self, port):
-        from ravelli_usb import Gateway
-        self.gw = Gateway(port)
+        self.port, self.gw = port, None
 
     def ask(self, payloads):
-        return [self.gw.query(p) for p in payloads]
+        from ravelli_usb import Gateway
+        try:
+            if self.gw is None:
+                self.gw = Gateway(self.port)
+            return [self.gw.query(p) for p in payloads]
+        except Exception:
+            try:
+                if self.gw is not None:
+                    self.gw.ser.close()
+            except Exception:
+                pass
+            self.gw = None
+            raise
 
 
 # --------------------------------------------------------------------------- poele
@@ -80,7 +110,7 @@ class Stove:
             return None
         a, b = m0[3:], m1[3:]
         st = {"ambiante": a[0], "rpm": a[3] | a[4] << 8, "fumees": a[5] | a[6] << 8,
-              "statut_code": a[7], "statut": STATUTS.get(a[7], f"Inconnu ({a[7]:02X})"),
+              "statut_code": a[7], "statut": nom_statut(a[7]),
               "mode": "heat" if a[7] in EN_MARCHE else "off",
               "action": ACTIONS.get(a[7], "idle"),
               "t_sk": b[2] / 2, "ventilation_appliquee": b[3],
@@ -96,7 +126,8 @@ class Stove:
             st["correction_pellets"] = pel[6] - 5
         if air is not None and len(air) == 7 and air[6] <= 10:
             st["correction_air"] = air[6] - 5
-        st["alarme"] = "ON" if a[7] in (0x0A, 0x19, 0x1A) else "OFF"
+        st["alarme"] = "ON" if a[7] == 0x0A or num_alarme(a[7]) else "OFF"
+        st["numero_alarme"] = num_alarme(a[7])
         return st
 
     def write(self, reg, val):
@@ -122,7 +153,7 @@ class Stove:
             if s in EN_MARCHE:
                 return None
             if s != 0x00:
-                return f"poele en « {STATUTS.get(s, hex(s))} », allumage refuse"
+                return f"poele en « {nom_statut(s)} », allumage refuse"
         elif mode == "off":
             if s not in EN_MARCHE:
                 return None
@@ -265,6 +296,9 @@ def run(a, stove):
             else:
                 ok = False
         except ValueError:
+            ok = False
+        except Exception as e:              # radio indisponible : la commande est perdue
+            print(f"radio : {e}", flush=True)
             ok = False
         print(f"commande {name}={val} : {'ok' if ok else 'ECHEC'}", flush=True)
 

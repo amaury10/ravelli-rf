@@ -1,14 +1,22 @@
 # Passerelle USB — Raspberry Pi Pico + CC1101
 
-Prototype MicroPython. **Jamais essayé sur matériel** au moment de l'écriture
-(2026-12-27) : prévoir une séance de mise au point. Portage C/C++ prévu ensuite.
+Firmware MicroPython, **en service sur un premier montage depuis le 2027-01-02**
+(module CC1101 868 MHz). Portage C/C++ prévu ensuite.
 
 ## Principe
 La liaison radio du poêle est de l'UART 4800 8N1 brut en FSK. Le CC1101 est donc
-utilisé en **mode série asynchrone** : il module ce que l'UART du Pico lui envoie
-et lui rend ce qu'il démodule. Le Pico ne fait que la séquence radio
-(porteuse 40 ms, `55 55`, pause, trame, bascule en réception). Trames, CRC et
-décodage restent côté PC, avec le code de `analysis/` validé au HackRF.
+utilisé en **mode série asynchrone** : un UART du Pico lui envoie les octets à émettre,
+et sa sortie démodulée est échantillonnée à 8 points par bit.
+
+Le Pico a plusieurs **modes**, choisis par la commande `MODE` :
+
+| Mode | Rôle |
+|---|---|
+| `ravelli` (défaut) | protocole du poêle embarqué : trames, CRC, réessais, liste blanche des commandes utilisateur. Le PC envoie un payload, reçoit le payload de la réponse. |
+| `raw` | modem brut pour explorer d'autres protocoles à 868 MHz : fréquence, débit, registres et préambule réglables à chaud, décodage côté PC. |
+
+Ajouter un protocole : un fichier `firmware/<nom>.py` avec `NAME`, `enter()` et
+`handle(mots)`, inscrit dans `MODES` de `firmware/main.py`.
 
 ## Câblage (3,3 V uniquement)
 | CC1101 | Pico | Rôle |
@@ -19,35 +27,39 @@ décodage restent côté PC, avec le code de `analysis/` validé au HackRF.
 | MOSI (SI) | GP19 | SPI vers le CC1101 |
 | MISO (SO / GDO1) | GP16 | SPI vers le Pico |
 | CSN | GP17 | sélection |
-| GDO0 | GP0 (UART0 TX) | données à émettre |
-| GDO2 | GP1 (UART0 RX) | données reçues |
+| GDO0 | GP20 (UART1 TX) | données à émettre |
+| GDO2 | GP21 (UART1 RX + échantillonnage PIO) | données reçues |
 
 Suivre la sérigraphie du module : l'ordre des broches varie d'une carte à l'autre.
 Antenne : brin de 8,2 cm (quart d'onde à 868 MHz), pas l'antenne 433 fournie.
 
 ## Installation
 1. Flasher MicroPython sur le Pico (fichier `.uf2` officiel, bouton BOOTSEL).
-2. Copier `firmware/main.py` à la racine du Pico (Thonny, ou `mpremote cp firmware/main.py :main.py`).
-3. Côté PC : `pip install -r requirements.txt` (ajoute `pyserial`).
-4. Repérer le port série du Pico (Gestionnaire de périphériques, ex. `COM5`).
+2. Régler `FREQ_CORR_HZ` dans `firmware/config.py` (voir « Mise en service d'un module »).
+3. Copier le firmware :
+   `python -m mpremote connect COMx cp firmware/config.py firmware/cc1101.py firmware/ravelli.py firmware/raw.py firmware/main.py : + reset`
+   (depuis `gateway/`).
+4. Côté PC : `pip install pyserial`, puis
+   `python gateway/ravelli_usb.py --port COMx info etat`.
 
-## Mise au point, dans l'ordre
-1. **Le CC1101 répond-il ?**
-   `python gateway/ravelli_usb.py --port COM5 info`
-   Attendu : `I part=00 ver=14` (d'autres numéros de version existent sur les
-   clones). `ver=00` ou `FF` = câblage SPI à revoir.
-2. **Émet-il une trame correcte ?** Écouter à la NESDR pendant une lecture d'état :
-   `python analysis/sniff.py 15` dans un terminal, puis dans un autre
-   `python gateway/ravelli_usb.py --port COM5 status`.
-   `sniff.py` doit afficher une trame « palmaire » `10 07 04` (c'est le Pico) et,
-   si le poêle l'a reçue, sa réponse.
-3. **Entend-il la réponse ?** La commande `status` doit afficher
-   `10 07 04 -> 10 07 04 …`. Puis `etat` pour le résumé complet.
+## Home Assistant
+Le dossier `gateway/` est aussi un **module complémentaire Home Assistant** (`config.yaml`,
+`Dockerfile`, `run.sh`) qui lance `bridge.py` sur la machine Home Assistant, Pico branché
+en USB dessus :
+
+1. Paramètres → Modules complémentaires → Boutique → ⋮ → Dépôts : ajouter
+   `https://github.com/amaury10/ravelli-rf`.
+2. Installer « Ravelli (passerelle Pico) », choisir le port série du Pico dans sa
+   configuration, démarrer.
+3. Le module prend ses identifiants MQTT auprès de Home Assistant (Mosquitto requis) et
+   publie la découverte : le poêle apparaît dans l'intégration MQTT.
 
 ## Points à surveiller
 - **Bruit en réception** : en mode asynchrone le CC1101 sort du bruit hors
-  émission. Le PC ne garde que ce qui commence par `CB`, a la bonne longueur, un
-  CRC juste, et reprend le début de la requête.
+  émission. Le Pico ne garde que ce qui commence par `CB`, a la bonne longueur, un
+  CRC juste, et reprend le début de la requête. Il essaie chaque front descendant comme
+  début de trame : le poêle ne laisse qu'environ 1 ms de repos avant sa trame, trop peu
+  pour qu'un UART matériel se recale (une réponse sur deux ou trois perdue ainsi).
 - **Polarité** : repos = ton bas, d'où `invert=INV_TX|INV_RX` sur l'UART. Si
   `sniff.py` voit une salve mais ne décode rien, c'est le premier suspect.
 - **Débit programmé** (`MDMCFG4/3`) : réglé à 4,8 kBaud. En mode asynchrone le
@@ -60,6 +72,30 @@ Antenne : brin de 8,2 cm (quart d'onde à 868 MHz), pas l'antenne 433 fournie.
   automatiquement ; lire le statut avant et après.
 
 ## Protocole USB du Pico
-Une ligne texte par commande :
-`I` (identité), `T <hex> [ms]` (émettre puis écouter), `L [ms]` (écouter),
-`P <hex>` (puissance). Réponses : `I …`, `R <hex>`, `OK`, `E <erreur>`.
+Une ligne texte par commande, réponse sur une ligne (`E <message>` en cas d'erreur).
+
+Commun : `I` (identité et mode), `MODE [nom]`, `MODES`.
+
+Mode `ravelli` :
+- `Q <payload hex> [essais]` → `A <payload de la réponse>` ou `E sans reponse`.
+  Refuse ce qui n'est pas une commande utilisateur (`E commande non autorisee`) ;
+  la bascule `07 01` n'est jamais réémise.
+- `L [ms]` → une ligne `F <trame hex>` par trame valide entendue, puis `OK <n>`.
+
+Mode `raw` : `T <hex> [ms]`, `L [ms]` (réponse `S <hex>` : ligne échantillonnée à
+8 points par bit, décodée par `ravelli_usb.frames_from_samples`), `FREQ <Hz>`,
+`BAUD <n>`, `TXP <ms> <préambule hex|-> <µs>`, `P <hex>`, `REG <aa> <vv>`, `RREG <aa>`.
+
+## Mise en service d'un module (fait le 2027-01-02 sur le premier)
+
+1. `python -m mpremote connect COMx run gateway/diag_pico.py` : SPI, relecture des
+   registres, lignes GDO0/GDO2, niveau de bruit. Tout doit être cohérent avant la suite.
+2. **Corriger le quartz du module** (`FREQ_CORR_HZ` dans `firmware/config.py`). Le premier
+   module émettait 107,5 kHz trop bas (−124 ppm) : sans correction, aucune trame reçue.
+   Mesure : porteuse du Pico enregistrée au HackRF (`hackrf_transfer -r`), ou balayage de
+   la fréquence de réception pendant que le HackRF émet `tx.py status --send`.
+3. Copier le firmware (voir Installation).
+4. `python gateway/ravelli_usb.py --port COMx info status etat`
+
+Résultat du premier module : Pico sur 868,300 MHz (poêle à −4,5 kHz), 59 lectures sur 60
+réussies au premier essai (77 sur 80 avec le protocole embarqué).
