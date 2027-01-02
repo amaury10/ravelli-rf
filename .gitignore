@@ -9,3 +9,6 @@ __pycache__/
 # Sorties de compilation Flipper (ufbt)
 flipper/*/dist/
 flipper/*/.vscode/
+# ESPHome : secrets et sorties de compilation
+esp32/secrets.yaml
+esp32/.esphome/

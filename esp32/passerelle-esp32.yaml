@@ -1,0 +1,171 @@
+# Firmware de base ESPHome pour l'ESP32 (ESP32-D0WDQ6, flash 4 Mo, carte a pont CP210x).
+# But : premier flash par USB, ensuite toutes les mises a jour par Wi-Fi (OTA).
+#   premier flash : esphome run passerelle-esp32.yaml --device COM8
+#   ensuite       : esphome run passerelle-esp32.yaml --device passerelle-esp32.local
+# Si le Wi-Fi configure est injoignable, la carte ouvre le point d'acces de secours
+# "passerelle-esp32" avec une page pour choisir un autre reseau.
+# Les mots de passe sont dans secrets.yaml (hors depot, modele : secrets.example.yaml).
+
+esphome:
+  name: passerelle-esp32
+  friendly_name: Passerelle ESP32
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+  - platform: web_server
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # point d'acces de secours si le reseau est injoignable
+  ap:
+    ssid: passerelle-esp32
+    password: !secret ap_password
+
+captive_portal:
+improv_serial:
+
+web_server:
+  port: 80
+  version: 3
+
+safe_mode:
+
+button:
+  - platform: restart
+    name: Redemarrer
+  - platform: safe_mode
+    name: Redemarrer en mode sans echec
+
+# --- Mesure du secteur : sinusoide (image isolee du 230 V) sur GPIO34 / ADC1_CH6 ---
+# Toutes les 2 s, 100 ms d'echantillons (5 periodes) : moyenne, valeur efficace de la
+# composante alternative, mini/maxi, frequence par passages a zero montants (hysteresis).
+# Tension secteur = efficace ADC x "Calibration tension", reglable sans reflasher.
+number:
+  - platform: template
+    id: calibration_tension
+    name: Calibration tension
+    icon: mdi:tune
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 5000
+    step: 0.01
+    initial_value: 1
+    optimistic: true
+    restore_value: true
+
+interval:
+  - interval: 2s
+    then:
+      - lambda: |-
+          static float moy_prec = 1.65f, hyst = 0.02f;
+          const uint32_t duree = 100000;
+          double s = 0, s2 = 0;
+          float mn = 10, mx = -10, prec = NAN, x0 = -1, x1 = -1;
+          uint32_t tprec = 0;
+          int n = 0, periodes = 0;
+          bool arme = false;
+          uint32_t t0 = micros();
+          for (;;) {
+            uint32_t t = micros() - t0;
+            if (t >= duree) break;
+            float v = id(adc_secteur).sample();
+            s += v; s2 += (double) v * v; n++;
+            if (v < mn) mn = v;
+            if (v > mx) mx = v;
+            float d = v - moy_prec;
+            if (d < -hyst) arme = true;
+            if (arme && d >= 0 && !std::isnan(prec) && prec < 0) {
+              float x = tprec + (t - tprec) * (-prec) / (d - prec);
+              if (x0 < 0) x0 = x; else periodes++;
+              x1 = x;
+              arme = false;
+            }
+            prec = d; tprec = t;
+          }
+          if (n < 100) return;
+          float moy = s / n;
+          float var = s2 / n - (double) moy * moy;
+          float eff = var > 0 ? sqrtf(var) : 0;
+          moy_prec = moy;
+          hyst = (mx - mn) * 0.1f;
+          if (hyst < 0.01f) hyst = 0.01f;
+          float f = periodes > 0 ? periodes * 1e6f / (x1 - x0) : NAN;
+          id(adc_moyenne).publish_state(moy);
+          id(adc_min).publish_state(mn);
+          id(adc_max).publish_state(mx);
+          id(adc_efficace).publish_state(eff);
+          id(tension_secteur).publish_state(eff * id(calibration_tension).state);
+          id(frequence_secteur).publish_state(f);
+          ESP_LOGD("secteur", "n=%d moy=%.3f V min=%.3f max=%.3f eff=%.4f V f=%.2f Hz", n, moy, mn, mx, eff, f);
+
+sensor:
+  - platform: adc
+    pin: GPIO34
+    id: adc_secteur
+    attenuation: 12db
+    update_interval: never
+    internal: true
+  - platform: template
+    id: tension_secteur
+    name: Tension secteur
+    unit_of_measurement: V
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+  - platform: template
+    id: frequence_secteur
+    name: Frequence secteur
+    unit_of_measurement: Hz
+    device_class: frequency
+    state_class: measurement
+    accuracy_decimals: 2
+  - platform: template
+    id: adc_efficace
+    name: ADC efficace
+    unit_of_measurement: V
+    entity_category: diagnostic
+    accuracy_decimals: 4
+  - platform: template
+    id: adc_moyenne
+    name: ADC moyenne
+    unit_of_measurement: V
+    entity_category: diagnostic
+    accuracy_decimals: 3
+  - platform: template
+    id: adc_min
+    name: ADC mini
+    unit_of_measurement: V
+    entity_category: diagnostic
+    accuracy_decimals: 3
+  - platform: template
+    id: adc_max
+    name: ADC maxi
+    unit_of_measurement: V
+    entity_category: diagnostic
+    accuracy_decimals: 3
+  - platform: wifi_signal
+    name: Signal Wi-Fi
+    update_interval: 60s
+  - platform: uptime
+    name: Duree de fonctionnement
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: Adresse IP
+  - platform: version
+    name: Version ESPHome
