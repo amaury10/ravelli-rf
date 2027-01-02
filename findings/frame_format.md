@@ -178,3 +178,69 @@ Le propriétaire a balayé toute la plage des deux réglages au palmaire ; écou
 - Le palmaire lui-même répète ses requêtes : `01 00 1E` trois fois, `01 00 63` quatre
   fois, `01 00 43` quatre fois avant d'obtenir une réponse, à 200–300 ms d'intervalle.
   Le poêle manque donc aussi des trames de sa propre télécommande.
+
+## 10. Alarme AL 05 (relevé du 2026-12-29, 10:11, HackRF + NESDR)
+
+```
+00: 0E 00 00 00 00 12 00 17 | 00 00 03 00 02 00 00 00
+10: 00 00 20 00 00 00 05 00 | 00 00 00 00 00 00 0D 00
+```
+- Statut `07` = `17` (23), contre `19` (25) pendant l'AL 07 : **statut = 18 + numéro
+  d'alarme** sur les deux alarmes vues (hypothèse à recouper sur une troisième).
+- `0A` = `03` et `0C` = `02` comme pendant l'AL 07 : marqueurs « alarme », pas le numéro.
+- Requêtes de réveil du palmaire relues pendant l'alarme, réponses identiques à celles
+  hors alarme : `13` → `13 02 10`, `10 17 01` → `00`, `10 13 01` → `00`,
+  `01 00 1E` → `10 00 01 00`, `01 00 63` → `00 00 01 00`. Elles ne portent donc pas l'alarme.
+- Le palmaire lit le statut par `10 07 04` (→ `17 00 00 03`) : c'est là qu'il trouve l'alarme.
+- Acquittement de l'AL 05 par `07 01` au HackRF (10:16) : accusé `07 01 00`, statut `17` → `00`
+  (arrêt direct, poêle froid ; après l'AL 07 il passait en extinction).
+
+### Alarmes du manuel R-Evolution 7-9 (rév. 1, 26/03/2018, p. 108-109)
+
+| Code | Titre | Cause principale |
+|---|---|---|
+| AL 01 | Black-out | coupure de courant pendant le travail |
+| AL 02 | Sonde fumée | sonde défectueuse ou débranchée |
+| AL 03 | Surchauffe fumées | brasier ou passages encrassés, ventilateur tangentiel en défaut |
+| AL 04 | Extracteur en panne | encodeur, alimentation ou blocage de l'extracteur |
+| AL 05 | Échec allumage | réservoir vide, réglage pellets/aspiration, résistance d'allumage |
+| AL 06 | Pellet terminé | réservoir vide, motoréducteur qui ne charge pas |
+| AL 07 | Thermique à réarmement | thermostat de trémie, porte ou couvercle de réservoir ouvert |
+| AL 08 | Dépression | conduit de fumées bouché, vacuostat |
+| AL 12 | Anomalie tours extracteur | perte d'efficacité, chute de tension |
+| AL 14 | Phase tarière | câblage du motoréducteur |
+| AL 15 | Triac tarière | carte électronique, tension d'alimentation |
+| AL 17 | No flux | débitmètre sans flux d'air (porte, tiroir à cendres, entrée d'air) |
+| AL 19 | Nettoyeur défectueux | nettoyeur hors position |
+
+Seules AL 05 (statut 23) et AL 07 (statut 25) ont été vues en radio.
+
+## 11. Télécommandes 433,92 MHz portail / garage (capture NESDR du 2026-12-29, 21:36)
+
+Capturées depuis la télécommande universelle KAMEUN (4 boutons, « Rolling Code 433,92 MHz »),
+deux appuis par bouton. OOK/ASK.
+
+- **Portail** : trame courte, stable, identique aux deux appuis → **code fixe**. Rejouable
+  depuis la passerelle 433 ; intégrable directement à Home Assistant.
+- **Garage** : trame longue (~87 ms, ~262 symboles), répétée 8× par appui. Les répétitions
+  d'un même appui sont identiques au symbole près (0 écart, décodeur validé), mais **13 % des
+  symboles changent entre deux appuis**, à des positions groupées → **code tournant**
+  (partie fixe = identifiant + bouton, partie variable = compteur chiffré). Cohérent avec la
+  KAMEUN qui est une universelle compatible rolling code : elle génère les codes successifs.
+
+  Vérifié après coup (alignement par corrélation croisée de trames isolées, 2026-12-29) :
+  deux répétitions d'un même appui = 99,2 % identiques (plancher de bruit), deux appuis
+  différents = 88-90 % identiques. L'écart survit à l'alignement → changement réel, pas un
+  artefact de découpage. NB : c'est la KAMEUN qui a été captée, pas la télécommande d'origine ;
+  l'origine n'est donc pas certifiée tournante, mais le récepteur du garage accepte du tournant.
+
+  Confirmé le 2026-12-29 (5 appuis, `garage5.cu8`) : trame de **64 bits**, 8-11 répétitions
+  identiques par appui. **33 bits fixes** (identiques sur les 5 appuis : série + bouton) et
+  **31 bits variables groupés en tête**, qui sautent de façon imprévisible (ni compteur
+  croissant ni décroissant, dans les deux sens de lecture). Bloc chiffré 32 bits + identifiant
+  fixe 32 bits = **signature KeeLoq** (Microchip). Rejeu impossible sans la clé fabricant :
+  conclusion définitive. (Le numéro de série n'est pas noté ici : dépôt public.)
+
+Conséquence passerelle : le portail se rejoue, le garage non (clé fabricant inconnue).
+Pour le garage, actionner côté moteur (entrée contact sec, ou émetteur appairé au moteur),
+pas par rejeu radio.

@@ -136,7 +136,53 @@ static size_t build_frame(const uint8_t* payload, size_t n, uint8_t* out) {
     return n + 6;
 }
 
+/* Releve sur deux alarmes (AL 05 -> statut 23, AL 07 -> statut 25) :
+ * statut = 18 + numero d'alarme. Renvoie 0 hors alarme. */
+static uint8_t statut_num_alarme(uint8_t s) {
+    return (s >= 0x13 && s <= 0x24) ? (uint8_t)(s - 0x12) : 0;
+}
+
+/* Titres du manuel R-Evolution 7-9 (rev. 1, 26/03/2018), abreges pour l'ecran. */
+static const char* alarme_txt(uint8_t n) {
+    switch(n) {
+    case 1:
+        return "Black-out";
+    case 2:
+        return "Sonde fumee";
+    case 3:
+        return "Surchauffe";
+    case 4:
+        return "Extracteur";
+    case 5:
+        return "Echec allum.";
+    case 6:
+        return "Pellet fini";
+    case 7:
+        return "Thermique";
+    case 8:
+        return "Depression";
+    case 12:
+        return "Tours extr.";
+    case 14:
+        return "Phase vis";
+    case 15:
+        return "Triac vis";
+    case 17:
+        return "No flux";
+    case 19:
+        return "Nettoyeur";
+    default:
+        return "";
+    }
+}
+
 static const char* statut_txt(uint8_t s) {
+    static char al[24];
+    uint8_t n = statut_num_alarme(s);
+    if(n) {
+        snprintf(al, sizeof(al), "AL %02u %s", n, alarme_txt(n));
+        return al;
+    }
     switch(s) {
     case 0x00:
         return "Arret";
@@ -164,10 +210,6 @@ static const char* statut_txt(uint8_t s) {
         return "Entree en eco";
     case 0x12:
         return "Pre-entree en eco";
-    case 0x19:
-        return "ALARME"; /* vu pendant une AL 07, extracteur en marche */
-    case 0x1A:
-        return "Arret sur erreur";
     default:
         return "Statut inconnu";
     }
@@ -180,7 +222,7 @@ static bool statut_en_marche(uint8_t s) {
 
 /* En alarme, la meme bascule 07 01 (« off » du palmaire) acquitte l'alarme. */
 static bool statut_alarme(uint8_t s) {
-    return s == 0x0A || s == 0x19 || s == 0x1A;
+    return s == 0x0A || statut_num_alarme(s) != 0;
 }
 
 /* ------------------------------------------------------------------ emission */
